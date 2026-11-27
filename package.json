@@ -1,0 +1,14 @@
+{
+  "name": "suivi-verger",
+  "version": "1.0.0",
+  "description": "Cartographie et suivi des arbres d'un verger : carte, fiches, photos, couches, analyse, comptes et base partagée.",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "license": "UNLICENSED"
+}

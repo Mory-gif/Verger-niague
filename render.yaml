@@ -1,0 +1,29 @@
+# Blueprint Render : service web Node GRATUIT.
+# Le disque de Render gratuit est effacé à chaque redémarrage : les données sont donc répliquées
+# automatiquement dans un stockage externe gratuit compatible S3 (Filebase, Cloudflare R2 ou Supabase).
+services:
+  - type: web
+    name: suivi-verger
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: echo "Aucune dépendance à installer"
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SESSION_SECRET
+        generateValue: true
+      # À renseigner dans le tableau de bord Render (voir README, étape 2)
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_KEY_ID
+        sync: false
+      - key: S3_SECRET
+        sync: false
