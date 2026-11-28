@@ -191,7 +191,6 @@ details.menu .pop button:hover{background:var(--surface2)}
       <summary class="btn">Exporter</summary>
       <div class="pop">
         <button id="x-csv">Arbres (CSV)</button>
-        <button id="x-jrn">Journal des interventions (CSV)</button>
         <button id="x-geo">Arbres (GeoJSON)</button>
       </div>
     </details>
@@ -211,7 +210,7 @@ details.menu .pop button:hover{background:var(--surface2)}
       <select id="f-parc" aria-label="Filtrer par parcelle"></select>
       <select id="f-val" aria-label="Filtrer par validation"><option value="">Validés et à valider</option><option value="ok">Validés</option><option value="pend">À valider</option></select>
       <label>Couleur
-        <select id="f-color"><option value="etat">État sanitaire</option><option value="espece">Espèce</option><option value="stade">Stade</option></select>
+        <select id="f-color"><option value="etat">État sanitaire</option><option value="espece">Espèce</option></select>
       </label>
       <label>Fond de plan
         <select id="f-base" aria-label="Fond de plan"><option value="none">Aucun (grille)</option><option value="osm">OpenStreetMap</option><option value="gsat">Google Satellite</option><option value="ghyb">Google Hybride</option></select>
@@ -238,7 +237,7 @@ details.menu .pop button:hover{background:var(--surface2)}
   <section id="v-list" hidden>
     <div class="tools" style="margin-bottom:10px"><span id="list-count" class="msg"></span></div>
     <div class="tablewrap"><table><thead><tr>
-      <th>Numéro</th><th>Statut</th><th>Espèce</th><th>Variété</th><th>Parcelle</th><th>État</th><th>Stade</th><th class="n">Planté</th><th class="n">Photos</th><th>Dernière intervention</th>
+      <th>Numéro</th><th>Statut</th><th>Espèce</th><th>Variété</th><th>Parcelle</th><th>État</th><th>Taille</th><th class="n">Planté</th>
     </tr></thead><tbody id="list-body"></tbody></table></div>
     <p style="text-align:center;margin-top:10px"><button class="btn" id="list-more" hidden>Afficher plus</button></p>
   </section>
@@ -392,7 +391,7 @@ window.claude={use:function(n){return ready.then(function(){return n==='db'?DB:n
 /* ---------- menu : sauvegarde, utilisateurs, déconnexion ---------- */
 /* ---------- onglet Administration : comptes, rôles et accès ---------- */
 var DEF_PERMS={edit:'interact',photo:'interact',validate:'interact',del:'admin',imp:'admin',exp:'interact'};
-var PERM_ROWS=[['edit','Modifier les fiches des arbres',['interact','admin']],['photo','Ajouter des photos de suivi',['interact','admin']],['validate','Valider et numéroter un arbre',['interact','admin']],['del','Supprimer un arbre',['interact','admin']],['imp','Importer des données',['interact','admin']],['exp','Exporter les données',['view','interact','admin']]];
+var PERM_ROWS=[['edit','Modifier les fiches des arbres',['interact','admin']],['photo','Ajouter ou changer des photos',['interact','admin']],['validate','Valider et numéroter un arbre',['interact','admin']],['del','Supprimer un arbre',['interact','admin']],['imp','Importer des données',['interact','admin']],['exp','Exporter les données',['view','interact','admin']]];
 var LVL={view:1,interact:2,admin:3};
 var ACSS='#v-usr .ad{max-width:880px;margin:0 auto;display:flex;flex-direction:column;gap:16px;padding:4px 0 30px}#v-usr .ad h2{margin:0;font-size:18px}#v-usr .ad h3{margin:0;font-size:15px}#v-usr .ad p.h{margin:2px 0 0;color:var(--muted);font-size:13px}'+
 '#v-usr .ad-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}'+
@@ -416,7 +415,7 @@ window.svAdmin={render:function(root){
   function opt(list,cur){return list.map(function(k){return '<option value="'+k+'"'+(k===cur?' selected':'')+'>'+esc(RL[k])+'</option>'}).join('')}
   function draw0(){
     var P=perms(),act=users.filter(function(u){return u.active}).length,adm=users.filter(function(u){return u.role==='admin'&&u.active}).length;
-    var h='<div class="adm"><div class="card"><h2 style="margin:0 0 4px">Administration</h2><p class="msg">Comptes, rôles et accès du verger. Réservé aux administrateurs.</p></div>';
+    var h='<div class="adm">';
     h+='<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><h3>Comptes</h3><button class="btn primary" data-a="new">'+(adding?'Annuler':'+ Nouveau compte')+'</button></div>'+
       '<p class="msg">'+users.length+' compte'+(users.length>1?'s':'')+' · '+act+' actif'+(act>1?'s':'')+' · '+adm+' administrateur'+(adm>1?'s':'')+'</p>';
     if(secret)h+='<p style="padding:10px;border:1px dashed var(--accent);border-radius:8px">'+esc(secret.t)+' <b class="mono" style="font-size:16px;user-select:all">'+esc(secret.pw)+'</b><br><span class="msg">Notez-le et transmettez-le : il ne sera plus affiché.</span></p>';
@@ -431,15 +430,15 @@ window.svAdmin={render:function(root){
      PERM_ROWS.map(function(r){return '<tr><td>'+esc(r[1])+'</td><td><select data-perm="'+r[0]+'" aria-label="'+esc(r[1])+'">'+opt(r[2],P[r[0]])+'</select></td></tr>'}).join('')+'</table></div></div>';
     root.innerHTML=h;
   }
-  function done(j,t,secretPw){users=j.users;msg={t:t,e:false};if(secretPw)secret={t:secretPw.t,pw:secretPw.pw};else secret=null;draw()}
-  function fail(e){msg={t:e.message||'Erreur',e:true};draw()}
+  function done(j,t,secretPw){users=j.users;msg={t:t,e:false};if(secretPw)secret={t:secretPw.t,pw:secretPw.pw};else secret=null;draw();var m0=root.querySelector('[role=status]');if(m0)m0.scrollIntoView({behavior:'smooth',block:'center'})}
+  function fail(e){msg={t:e.message||'Erreur',e:true};draw();var m0=root.querySelector('[role=status]');if(m0)m0.scrollIntoView({behavior:'smooth',block:'center'})}
   function vals(box){var o={};box.querySelectorAll('[data-f]').forEach(function(i){o[i.dataset.f]=i.value});return o}
   root.onclick=function(e){var b=e.target.closest('[data-a]');if(!b||b.disabled)return;var a=b.dataset.a,row=b.closest('.ad-u'),id=row&&row.dataset.id,u=users.filter(function(x){return x.id===id})[0];
     if(a!=='del')armed=null;
-    if(a==='new'){adding=!adding;msg=null;secret=null;draw()}
+    if(a==='new'){adding=!adding;msg=null;secret=null;draw();var nf0=$e('ad-new');if(nf0){nf0.scrollIntoView({behavior:'smooth',block:'center'});nf0.querySelector('input').focus({preventScroll:true})}}
     else if(a==='gen'){var nf=$e('ad-new');if(nf)nf.querySelector('[data-f=password]').value=genPw()}
     else if(a==='create'){var v=vals($e('ad-new'));api('POST','/api/users',v).then(function(j){adding=false;done(j,'Compte créé : '+v.name+'.',{t:'Mot de passe de '+v.name+' :',pw:v.password})}).catch(fail)}
-    else if(a==='edit'){editing=editing===id?null:id;msg=null;secret=null;draw()}
+    else if(a==='edit'){editing=editing===id?null:id;msg=null;secret=null;draw();if(editing){var er=root.querySelector('.ad-u[data-id="'+editing+'"] input');if(er){er.scrollIntoView({behavior:'smooth',block:'center'});er.focus({preventScroll:true})}}}
     else if(a==='save'){var f=vals(row),body={name:f.name,email:f.email,role:f.role};if(f.password)body.password=f.password;
       api('PATCH','/api/users/'+id,body).then(function(j){editing=null;done(j,'Compte « '+f.name+' » mis à jour.',f.password?{t:'Nouveau mot de passe de '+f.name+' :',pw:f.password}:null)}).catch(fail)}
     else if(a==='reset'){var np=genPw();api('PATCH','/api/users/'+id,{password:np}).then(function(j){done(j,'Mot de passe réinitialisé : '+u.name+'.',{t:'Nouveau mot de passe de '+u.name+' :',pw:np})}).catch(fail)}
@@ -507,25 +506,12 @@ function nextPreview(t){var k=seqKey(t),n=(S.cfg.counters[k]!=null?S.cfg.counter
 function P(x,y){var m=S.meta;if(m.geo&&m.origin)return [(x-m.origin[0])*Math.cos(m.origin[1]*Math.PI/180)*111320,(y-m.origin[1])*110540];return [x,y]}
 function Pinv(X,Y){var m=S.meta;if(m.geo&&m.origin)return [X/(Math.cos(m.origin[1]*Math.PI/180)*111320)+m.origin[0],Y/110540+m.origin[1]];return [X,Y]}
 
-/* ---------- demo ---------- */
-function makeDemo(){
-  var seed=7,r=function(){seed=(seed*16807)%2147483647;return seed/2147483647};
-  var m=new Map(),n=0,sp=[['Manguier','Kent'],['Manguier','Keitt'],['Manguier','Boucodiékhal'],['Anacardier','']];
-  for(var j=0;j<13;j++)for(var i=0;i<14;i++){
-    n++;var id='T'+String(n).padStart(4,'0'),q=r(),e=q<.78?'sain':q<.9?'surveiller':q<.95?'malade':q<.98?'mort':'jeune';
-    var s=sp[(i<6?0:i<10?1:2)]; if(j>9)s=sp[3];
-    m.set(id,{id:id,x:i*10+(r()-.5)*1.4,y:j*10+(r()-.5)*1.4,ch:'c'+String(Math.floor((n-1)/CHUNK)+1).padStart(3,'0'),espece:s[0],variete:s[1],parcelle:j<7?'A':'B',
-      plantation:2012+Math.floor(r()*6),etat:e,stade:STADES[Math.floor(r()*3)+1],hauteur:Math.round((3+r()*4)*10)/10,notes:'',rend:[],jrn:[]});
-  }
-  return m;
-}
 S.trees=new Map();S.base='none';S.opacity=1;S.tileErr=0;try{var sb=localStorage.getItem('verger-base');if(sb&&(sb==='osm'||sb==='gsat'||sb==='ghyb'))S.base=sb}catch(e){}
 
 /* ---------- utils ---------- */
 function toast(t){var el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(function(){el.hidden=true},3200)}
 function treeList(){return Array.from(S.trees.values())}
 function uniq(key){var s={};S.trees.forEach(function(t){if(t[key])s[t[key]]=1});return Object.keys(s).sort(function(a,b){return a.localeCompare(b,'fr',{numeric:true})})}
-function lastJrn(t){var j=(t.jrn||[]).slice().sort(function(a,b){return a.d<b.d?1:-1})[0];return j}
 function matches(t){
   var f=S.f;if(f.val==='ok'&&!t.valide)return false;if(f.val==='pend'&&t.valide)return false;if(f.etat&&t.etat!==f.etat)return false;if(f.esp&&t.espece!==f.esp)return false;if(f.parc&&t.parcelle!==f.parc)return false;
   if(f.q){var h=(t.id+' '+(t.num||'')+' '+(t.espece||'')+' '+(t.variete||'')+' '+(t.parcelle||'')+' '+(t.notes||'')).toLowerCase();if(h.indexOf(f.q.toLowerCase())<0)return false}
@@ -595,7 +581,6 @@ function fromS(sx,sy){var v=S.view,x=sx-W/2,y=H/2-sy,r=v.rot||0;if(r){var c=Math
 function colorOf(t){
   var C=colors();
   if(S.color==='etat')return C[etatVar(t.etat)]||C['--dead'];
-  if(S.color==='stade'){var i=STADES.indexOf(t.stade);return i<0?C['--dead']:C['--c'+(i%8+1)]}
   var l=S._esp||(S._esp=uniq('espece')),i2=l.indexOf(t.espece);return i2<0?C['--dead']:C['--c'+(i2%8+1)];
 }
 var STEPS=[1,2,5,10,20,50,100,200,500,1000,2000,5000];
@@ -1496,7 +1481,7 @@ function drawObjSel(){
 function openTreeStyle(){
   var ts=S.meta.ts||{},esp=uniq('espece'),map=ts.map||{};
   $('lay').innerHTML='<div class="sheet" role="dialog" aria-modal="true"><h2>Symbologie des arbres</h2>'+
-   '<div class="sec"><p>La couleur suit le réglage « Couleur » de la carte (état sanitaire, stade ou espèce). Ici vous choisissez la forme, la taille et les étiquettes.</p>'+
+   '<div class="sec"><p>La couleur suit le réglage « Couleur » de la carte (état sanitaire ou espèce). Ici vous choisissez la forme, la taille et les étiquettes.</p>'+
    '<div class="grid4"><label class="field"><span>Symbole par défaut</span><select id="ts-sym">'+symOptions(ts.sym||'circle')+'</select></label>'+
    '<label class="field"><span>Taille (%)</span><input type="number" id="ts-sz" min="40" max="300" value="'+(ts.sz||100)+'"></label>'+
    '<label class="field"><span>Étiquettes</span><select id="ts-lbl"><option value="num"'+(ts.lbl!=='none'?' selected':'')+'>Numéro de l’arbre</option><option value="none"'+(ts.lbl==='none'?' selected':'')+'>Aucune</option></select></label>'+
@@ -1529,9 +1514,9 @@ function anaBuild(src){
   var rows=[],fields=[],others=layMetas().filter(function(m){return m.k==='v'&&m.id!==src&&LR(m.id).feats});
   if(src==='T'){
     var yn=new Date().getFullYear();
-    S.trees.forEach(function(t){var p=P(t.x,t.y),kg=(t.rend||[]).reduce(function(s,r){return s+r.kg},0);
-      rows.push({_x:p[0],_y:p[1],_c:{},v:{etat:etatLabel(t.etat),espece:t.espece||'',variete:t.variete||'',parcelle:t.parcelle||'',stade:t.stade||'',statut:t.valide?'Validé':'À valider',plantation:t.plantation||'',age:t.plantation?yn-t.plantation:'',hauteur:t.hauteur,rendement:(t.rend||[]).length?kg:'',interv:(t.jrn||[]).length,photos:(t.photos||[]).length+(t.prof?1:0)}})});
-    fields=[['etat','État sanitaire','c'],['espece','Espèce','c'],['variete','Variété','c'],['parcelle','Parcelle (fiche)','c'],['stade','Stade','c'],['statut','Statut','c'],['plantation','Année de plantation','c'],['age','Âge (ans)','n'],['hauteur','Hauteur (m)','n'],['rendement','Rendement cumulé (kg)','n'],['interv','Nombre d’interventions','n'],['photos','Nombre de photos','n']].map(function(a){return {k:a[0],l:a[1],t:a[2]}});
+    S.trees.forEach(function(t){var p=P(t.x,t.y);
+      rows.push({_x:p[0],_y:p[1],_c:{},v:{etat:etatLabel(t.etat),espece:t.espece||'',variete:t.variete||'',parcelle:t.parcelle||'',taille:t.taille||'',statut:t.valide?'Validé':'À valider',plantation:t.plantation||'',age:t.plantation?yn-t.plantation:''}})});
+    fields=[['etat','État sanitaire','c'],['espece','Espèce','c'],['variete','Variété','c'],['parcelle','Parcelle (fiche)','c'],['taille','Taille','c'],['statut','Statut','c'],['plantation','Année de plantation','c'],['age','Âge (ans)','n']].map(function(a){return {k:a[0],l:a[1],t:a[2]}});
   }else{
     var m=layById(src),R=LR(m.id),W2=R&&R.feats?vecWorld(m,R):[],keys={};
     W2.forEach(function(f){Object.keys(f.p||{}).forEach(function(k){keys[k]=1})});
@@ -1588,7 +1573,6 @@ function renderAna(){
   var chips=[];
   if(A.src==='T'){
     chips.push(['État × Espèce',{g1:'etat',g2:'espece',meas:'count',mf:''}]);
-    if(D.rows.some(function(r){return r.v.rendement!==''}))chips.push(['Rendement moyen par espèce',{g1:'espece',g2:'',meas:'mean',mf:'rendement'}]);
     chips.push(['Âge × État',{g1:'age',g2:'etat',meas:'count',mf:''}]);
   }
   layMetas().filter(function(m){return m.k==='v'&&m.id!==A.src&&LR(m.id).feats}).forEach(function(m){
@@ -1761,7 +1745,6 @@ function draw(){
 function buildLegend(){
   var C=colors(),h='',items=[];
   if(S.color==='etat')items=ETATS.map(function(e){return [e[1],C[e[2]]]});
-  else if(S.color==='stade')items=STADES.map(function(s,i){return [s,C['--c'+(i%8+1)]]});
   else items=uniq('espece').map(function(s,i){return [s,C['--c'+(i%8+1)]]});
   $('legend').innerHTML=items.map(function(i){return '<span><b style="background:'+i[1]+'"></b>'+esc(i[0])+'</span>'}).join('');
   $('legend').innerHTML+='<span><b style="background:transparent;border:2px dashed var(--ink)"></b>À valider (contour pointillé)</span>';$('legend').hidden=false;
@@ -1808,7 +1791,7 @@ function onTap(sx,sy){
   if(S.add){
     var w=fromS(sx,sy),o=Pinv(w[0],w[1]),id=nextId();
     commitDraft(true);
-    var t={id:id,x:o[0],y:o[1],ch:pickChunk(),espece:'Manguier',variete:'',parcelle:'',plantation:'',etat:'sain',stade:'',hauteur:'',notes:'',rend:[],jrn:[],photos:[],valide:false,num:''};
+    var t={id:id,x:o[0],y:o[1],ch:pickChunk(),espece:'Manguier',variete:'',parcelle:'',plantation:'',etat:'sain',taille:'',notes:'',valide:false,num:''};
     S.trees.set(id,t);S.sel=id;S.draft=JSON.parse(JSON.stringify(t));S.dirty=true;setAdd(false);renderPanel();refreshFilters();draw();return;
   }
   var best=null,bd=1e9,rad=Math.max(3,Math.min(15,S.view.k*1.3))+8;
@@ -1879,7 +1862,6 @@ function renderPanel(){
     return;
   }
   var ed=allowed('edit'),lock=!!d.valide&&!allowed('cfg'),dis=ed?'':' disabled',dl=(ed&&!lock)?'':' disabled';
-  var rend=(d.rend||[]).slice().sort(function(a,b){return b.a-a.a}),jr=(d.jrn||[]).slice().sort(function(a,b){return a.d<b.d?1:-1});
   var miss=missingReq(d);
   var val=d.valide
     ?'<div class="valbox done"><div><span class="badge ok">Validé</span> '+(d.dv?'le '+esc(fdate(d.dv)):'')+'</div>'+(allowed('cfg')?'<button class="btn sm" data-act="unval">Annuler la validation</button>':'')+'</div>'
@@ -1896,25 +1878,18 @@ function renderPanel(){
    (lock?'<p class="msg">Ces champs sont verrouillés car l’arbre est numéroté. Un administrateur peut annuler la validation.</p>':'')+
    '<h3>Suivi</h3><div class="grid2">'+
    '<label class="field"><span>État sanitaire</span><select data-f="etat"'+dis+'>'+opts(ETATS.map(function(e){return [e[0],e[1]]}),d.etat)+'</select></label>'+
-   '<label class="field"><span>Stade</span><select data-f="stade"'+dis+'>'+opts(STADES,d.stade,'—')+'</select></label>'+
-   '<label class="field"><span>Hauteur (m)</span><input data-f="hauteur" type="number" inputmode="decimal" step="0.1" min="0" value="'+esc(d.hauteur)+'"'+dis+'></label></div>'+
+   '</div>'+
    '<label class="field" style="margin-top:10px"><span>Observations</span><textarea data-f="notes"'+dis+'>'+esc(d.notes)+'</textarea></label>'+
-   '<h3>Photos de suivi par période</h3>'+galleryHTML(d)+
-   (allowed('photo')?'<div class="addrow"><input id="p-file" type="file" accept="image/*" multiple class="full"><input id="p-d" type="date" value="'+today()+'" aria-label="Date de la photo"><select id="p-p" aria-label="Période">'+opts(PERIODES,d.stade||'')+'</select><input id="p-c" class="full" placeholder="Légende (facultatif)" maxlength="120"><button class="btn sm full" data-act="padd">Ajouter les photos</button></div>':'')+
-   '<h3>Rendement par campagne</h3><div class="rows">'+(rend.length?rend.map(function(r){return '<div class="row"><span class="t"><b>'+esc(r.a)+'</b> · '+fr(r.kg,1)+' kg</span>'+(ed?'<button data-act="rdel" data-i="'+(d.rend.indexOf(r))+'" aria-label="Supprimer">×</button>':'')+'</div>'}).join(''):'<div class="empty">Aucune récolte saisie.</div>')+'</div>'+
-   (ed?'<div class="addrow"><input id="r-a" type="number" inputmode="numeric" placeholder="Année" value="'+new Date().getFullYear()+'"><input id="r-kg" type="number" inputmode="decimal" step="0.1" placeholder="kg récoltés"><button class="btn sm full" data-act="radd">Ajouter la récolte</button></div>':'')+
-   '<h3>Journal des interventions</h3><div class="rows">'+(jr.length?jr.map(function(j){return '<div class="row"><span class="t"><span class="mono">'+esc(fdate(j.d))+'</span> · <b>'+esc(j.t)+'</b>'+(j.n?'<br>'+esc(j.n):'')+'</span>'+(ed?'<button data-act="jdel" data-i="'+d.jrn.indexOf(j)+'" aria-label="Supprimer">×</button>':'')+'</div>'}).join(''):'<div class="empty">Aucune intervention notée.</div>')+'</div>'+
-   (ed?'<div class="addrow"><input id="j-d" type="date" value="'+today()+'"><select id="j-t">'+opts(ACTIONS,'')+'</select><textarea id="j-n" class="full" rows="2" placeholder="Produit, dose, remarque…"></textarea><button class="btn sm full" data-act="jadd">Ajouter au journal</button></div>':'')+
    '<div class="sticky-save">'+(ed?'<button class="btn primary" data-act="save" id="p-save"'+(S.dirty?'':' disabled')+'>Enregistrer la fiche</button><button class="btn" data-act="move">Repositionner</button>':'')+'<button class="btn" data-act="center">Centrer</button><button class="btn" data-act="goto">Me guider</button>'+
    (allowed('del')?(S.delArmed?'<button class="btn danger" data-act="delgo">Confirmer la suppression</button>':'<button class="btn danger" data-act="del">Supprimer</button>'):'')+'</div>';
 }
 $('panel').addEventListener('input',function(e){
   var f=e.target.dataset&&e.target.dataset.f;if(!f||!S.draft)return;
   var v=e.target.value;if(f==='age'){S.draft.plantation=v===''?'':new Date().getFullYear()-Number(v);S.dirty=true;var b0=$('p-save');if(b0)b0.disabled=false;return}
-  if(f==='hauteur'||f==='plantation')v=v===''?'':Number(v);
+  if(f==='plantation')v=v===''?'':Number(v);
   S.draft[f]=v;S.dirty=true;var b=$('p-save');if(b)b.disabled=false;
 });
-$('panel').addEventListener('change',function(e){var f=e.target.dataset&&e.target.dataset.f;if(f==='etat'||f==='stade'||f==='espece')draw()});
+$('panel').addEventListener('change',function(e){var f=e.target.dataset&&e.target.dataset.f;if(f==='etat'||f==='espece')draw()});
 $('panel').addEventListener('click',function(e){
   var b=e.target.closest('[data-act]');if(!b||!S.draft)return;var a=b.dataset.act,d=S.draft;
   var mut=['save','radd','rdel','jadd','jdel','move'];if(mut.indexOf(a)>=0&&!allowed('edit')){toast('Action non autorisée pour votre rôle.');return}
@@ -1929,11 +1904,6 @@ $('panel').addEventListener('click',function(e){
     if(ch)writeChunk(ch).then(function(){toast('Arbre supprimé')}).catch(function(er){toast(errText(er))});
     renderPanel();refreshFilters();draw();
   }
-  else if(a==='radd'){var y=+$('r-a').value,kg=+$('r-kg').value;if(!y||!(kg>=0)||$('r-kg').value===''){toast('Indiquez l’année et les kilos.');return}
-    d.rend=(d.rend||[]).filter(function(r){return r.a!==y});d.rend.push({a:y,kg:kg});S.dirty=true;renderPanel()}
-  else if(a==='rdel'){d.rend.splice(+b.dataset.i,1);S.dirty=true;renderPanel()}
-  else if(a==='jadd'){var dt=$('j-d').value||today();d.jrn=d.jrn||[];d.jrn.push({d:dt,t:$('j-t').value,n:$('j-n').value.trim()});S.dirty=true;renderPanel()}
-  else if(a==='jdel'){d.jrn.splice(+b.dataset.i,1);S.dirty=true;renderPanel()}
   else if(a==='val'){
     if(!allowed('validate')){toast('Action non autorisée pour votre rôle.');return}
     commitDraft(true);var t3=S.trees.get(d.id),m=missingReq(t3||d);if(m.length){toast('À renseigner : '+m.join(', '));return}validateOne(d.id);
@@ -1942,8 +1912,6 @@ $('panel').addEventListener('click',function(e){
     if(!allowed('cfg'))return;var t4=S.trees.get(d.id);if(!t4)return;t4=Object.assign({},t4,{valide:false,num:'',dv:''});S.trees.set(d.id,t4);S.draft=clone(t4);S.dirty=false;
     writeChunk(t4.ch).then(function(){toast('Validation annulée. Le numéro libéré n’est pas réutilisé.')}).catch(function(er){toast(errText(er))});renderPanel();draw();refreshFilters();
   }
-  else if(a==='padd'){if(!allowed('photo')){toast('Action non autorisée pour votre rôle.');return}addPhotos()}
-  else if(a==='ph'){openPhoto(b.dataset.id)}
   else if(a==='phprof'&&d.prof){openPhoto(d.prof.id,true)}
   else if(a==='pfpick'){if(!allowed('photo')){toast('Action non autorisée pour votre rôle.');return}$('pf-file').click()}
 });
@@ -1974,7 +1942,7 @@ $('b-add').onclick=function(){if(S.tab!=='map')return;setAdd(!S.add)};
 /* ---------- tabs ---------- */
 function setTab(t){
   S.tab=t;['map','list','stats','ana','adm','usr'].forEach(function(k){$('v-'+k).hidden=k!==t;$('t-'+k).setAttribute('aria-selected',k===t?'true':'false')});
-  if(t==='map'){size()}if(t==='list')renderList();if(t==='stats')renderStats();if(t==='ana')renderAna();if(t==='adm'){S.admDirty=false;renderAdm()}if(t==='usr'&&window.svAdmin)window.svAdmin.render($('v-usr'))
+  if(t==='map'){size()}if(t==='list')renderList();if(t==='stats')renderStats();if(t==='ana')renderAna();if(t==='adm'){S.admDirty=false;renderAdm()}if(t==='usr'&&window.svAdmin)window.svAdmin.render($('v-usr'));updateBanner()
 }
 document.querySelectorAll('.tab').forEach(function(b){b.onclick=function(){setTab(b.dataset.v)}});
 
@@ -1983,8 +1951,8 @@ function renderList(){
   var all=treeList().filter(matches).sort(function(a,b){return a.id.localeCompare(b.id,'fr',{numeric:true})});
   $('list-count').textContent=fr(all.length)+' arbre'+(all.length>1?'s':'')+(all.length!==S.trees.size?' sur '+fr(S.trees.size):'');
   var shown=all.slice(0,S.listN);
-  $('list-body').innerHTML=shown.map(function(t){var j=lastJrn(t);
-    return '<tr data-id="'+esc(t.id)+'"><td class="mono" style="color:var(--ink)">'+esc(lab(t))+'</td><td><span class="badge '+(t.valide?'ok':'pend')+'">'+(t.valide?'Validé':'À valider')+'</span></td><td>'+esc(t.espece||'—')+'</td><td>'+esc(t.variete||'—')+'</td><td>'+esc(t.parcelle||'—')+'</td><td><i class="dot" style="background:var('+etatVar(t.etat)+')"></i>'+esc(etatLabel(t.etat))+'</td><td>'+esc(t.stade||'—')+'</td><td class="n">'+esc(t.plantation||'—')+'</td><td class="n">'+fr((t.photos||[]).length)+'</td><td>'+(j?esc(j.t)+' · '+esc(fdate(j.d)):'—')+'</td></tr>'}).join('');
+  $('list-body').innerHTML=shown.map(function(t){
+    return '<tr data-id="'+esc(t.id)+'"><td class="mono" style="color:var(--ink)">'+esc(lab(t))+'</td><td><span class="badge '+(t.valide?'ok':'pend')+'">'+(t.valide?'Validé':'À valider')+'</span></td><td>'+esc(t.espece||'—')+'</td><td>'+esc(t.variete||'—')+'</td><td>'+esc(t.parcelle||'—')+'</td><td><i class="dot" style="background:var('+etatVar(t.etat)+')"></i>'+esc(etatLabel(t.etat))+'</td><td>'+esc(t.taille||'—')+'</td><td class="n">'+esc(t.plantation||'—')+'</td></tr>'}).join('');
   $('list-more').hidden=all.length<=S.listN;
 }
 $('list-more').onclick=function(){S.listN+=300;renderList()};
@@ -1999,23 +1967,20 @@ function barsHTML(counts,labelFn,colorFn){
 function renderStats(){
   var L=treeList(),n=L.length,by=function(f){var o={};L.forEach(function(t){var k=f(t)||'—';o[k]=(o[k]||0)+1});return o};
   var ce=by(function(t){return t.etat}),sain=ce.sain||0,att=(ce.surveiller||0)+(ce.malade||0),mort=ce.mort||0;
-  var yr={};L.forEach(function(t){(t.rend||[]).forEach(function(r){yr[r.a]=yr[r.a]||{kg:0,n:0};yr[r.a].kg+=r.kg;yr[r.a].n++})});
-  var yrs=Object.keys(yr).sort(function(a,b){return b-a}),inter=0;L.forEach(function(t){inter+=(t.jrn||[]).length});
   var esp=by(function(t){return t.espece}),par=by(function(t){return t.parcelle}),age={};
   var yearNow=new Date().getFullYear();L.forEach(function(t){var a=t.plantation?yearNow-t.plantation:null;var k=a==null?'Non renseigné':a<4?'Moins de 4 ans':a<10?'4 à 9 ans':a<20?'10 à 19 ans':'20 ans et plus';age[k]=(age[k]||0)+1});
-  var yrMax=Math.max.apply(null,yrs.map(function(y){return yr[y].kg}).concat([1]));
   $('v-stats').innerHTML='<div class="kpis" style="margin-bottom:12px">'+
     '<div class="kpi"><b>'+fr(n)+'</b><span>arbres suivis</span></div>'+
     '<div class="kpi"><b>'+(n?fr(sain/n*100):0)+' %</b><span>en bon état</span></div>'+
     '<div class="kpi"><b>'+fr(att)+'</b><span>à surveiller ou malades</span></div>'+
     '<div class="kpi"><b>'+fr(mort)+'</b><span>à remplacer</span></div>'+
-    '<div class="kpi"><b>'+fr(inter)+'</b><span>interventions notées</span></div>'+'<div class="kpi"><b>'+fr(L.filter(function(t){return t.valide}).length)+'</b><span>arbres validés</span></div>'+'<div class="kpi"><b>'+fr(L.reduce(function(a,t){return a+(t.photos||[]).length},0))+'</b><span>photos de suivi</span></div></div>'+
+'<div class="kpi"><b>'+fr(L.filter(function(t){return t.valide}).length)+'</b><span>arbres validés</span></div>'+'</div>'+
     '<div class="cards">'+
     '<div class="card"><h3>État sanitaire</h3>'+barsHTML(ce,etatLabel,function(k){return 'var('+etatVar(k)+')'})+'</div>'+
     '<div class="card"><h3>Espèces</h3>'+barsHTML(esp,function(k){return k},function(){return 'var(--c2)'})+'</div>'+
     '<div class="card"><h3>Parcelles</h3>'+barsHTML(par,function(k){return k},function(){return 'var(--c4)'})+'</div>'+
     '<div class="card"><h3>Âge des plantations</h3>'+barsHTML(age,function(k){return k},function(){return 'var(--c6)'})+'</div>'+
-    '<div class="card"><h3>Récolte par campagne</h3>'+(yrs.length?yrs.map(function(y){return '<div class="bar"><span class="l">'+esc(y)+'</span><span class="tr"><i style="width:'+(yr[y].kg/yrMax*100)+'%;background:var(--accent)"></i></span><span class="v">'+fr(yr[y].kg)+' kg</span></div><div class="msg" style="margin:-2px 0 4px">'+fr(yr[y].n)+' arbres · '+fr(yr[y].kg/yr[y].n,1)+' kg par arbre</div>'}).join(''):'<p class="empty">Saisissez les récoltes dans la fiche de chaque arbre pour voir le rendement ici.</p>')+'</div></div>';
+    '<div class="card"><h3>Tailles</h3>'+barsHTML(by(function(t){return t.taille}),function(k){return k.charAt(0).toUpperCase()+k.slice(1)},function(){return 'var(--c5)'})+'</div></div>';
 }
 
 /* ---------- export ---------- */
@@ -2028,18 +1993,13 @@ function saveFile(name,data){
 function sortedTrees(){return treeList().sort(function(a,b){return a.id.localeCompare(b.id,'fr',{numeric:true})})}
 $('x-csv').onclick=function(){
   $('menu-exp').open=false;
-  var rows=[['numero','id','x','y','statut','espece','variete','parcelle','annee_plantation','taille','etat','stade','hauteur_m','observations','rendement_total_kg','nb_interventions','derniere_intervention','nb_photos']];
-  sortedTrees().forEach(function(t){var j=lastJrn(t),kg=(t.rend||[]).reduce(function(s,r){return s+r.kg},0);rows.push([t.num||'',t.id,t.x,t.y,t.valide?'Validé':'À valider',t.espece,t.variete,t.parcelle,t.plantation,t.taille||'',etatLabel(t.etat),t.stade,t.hauteur,t.notes,(t.rend||[]).length?kg:'',(t.jrn||[]).length,j?j.d+' '+j.t:'',(t.photos||[]).length])});
+  var rows=[['numero','id','x','y','statut','espece','variete','parcelle','annee_plantation','taille','etat','observations']];
+  sortedTrees().forEach(function(t){rows.push([t.num||'',t.id,t.x,t.y,t.valide?'Validé':'À valider',t.espece,t.variete,t.parcelle,t.plantation,t.taille||'',etatLabel(t.etat),t.notes])});
   saveFile('arbres_verger.csv',csv(rows));
-};
-$('x-jrn').onclick=function(){
-  $('menu-exp').open=false;var rows=[['numero','date','intervention','remarque']];
-  sortedTrees().forEach(function(t){(t.jrn||[]).forEach(function(j){rows.push([lab(t),j.d,j.t,j.n])})});
-  saveFile('journal_verger.csv',csv(rows));
 };
 $('x-geo').onclick=function(){
   $('menu-exp').open=false;
-  var f=sortedTrees().map(function(t){var p=Object.assign({},t);delete p.x;delete p.y;delete p.ch;delete p.rend;delete p.jrn;p.rendements=t.rend||[];p.interventions=t.jrn||[];return {type:'Feature',geometry:{type:'Point',coordinates:[t.x,t.y]},properties:p}});
+  var f=sortedTrees().map(function(t){var p=Object.assign({},t);delete p.x;delete p.y;delete p.ch;delete p.rend;delete p.jrn;delete p.photos;delete p.stade;delete p.hauteur;return {type:'Feature',geometry:{type:'Point',coordinates:[t.x,t.y]},properties:p}});
   saveFile('arbres_verger.json',JSON.stringify({type:'FeatureCollection',features:f},null,1));
 };
 
@@ -2121,7 +2081,7 @@ $('imp-go').onclick=async function(){
       if(!S.demo&&S.trees.size&&!!S.meta.geo!==!!geo)throw new Error('Les coordonnées de ce fichier ('+(geo?'degrés':'mètres')+') ne sont pas du même type que celles des arbres déjà enregistrés ('+(S.meta.geo?'degrés':'mètres')+').');
       if(S.demo){S.trees=new Map();S.demo=false;S.sel=null;S.draft=null}
       if(!S.meta.origin||!S.trees.size){S.meta.geo=geo;S.meta.origin=geo?[(IMP.bx[0]+IMP.bx[2])/2,(IMP.bx[1]+IMP.bx[3])/2]:null}
-      var cx=$('c-x').value,cy=$('c-y').value,ci=$('c-id').value,seen={},touched={},known={espece:/^(esp|espece|species|essence)/,variete:/vari|cultivar/,parcelle:/parc|bloc|secteur|block/,plantation:/plant|annee|year/,etat:/^(etat|sante|health|statut)/,hauteur:/haut|height/,notes:/obs|note|remarq|comment/},map={};
+      var cx=$('c-x').value,cy=$('c-y').value,ci=$('c-id').value,seen={},touched={},known={espece:/^(esp|espece|species|essence)/,variete:/vari|cultivar/,parcelle:/parc|bloc|secteur|block/,plantation:/plant|annee|year/,etat:/^(etat|sante|health|statut)/,taille:/^taille|^size|^grosseur/,notes:/obs|note|remarq|comment/},map={};
       IMP.cols.forEach(function(c){Object.keys(known).forEach(function(k){if(!map[k]&&known[k].test(norm(c)))map[k]=c})});
       IMP.rows.forEach(function(r,i){
         var x=IMP.geojson?r.__x:parseNum(r[cx]),y=IMP.geojson?r.__y:parseNum(r[cy]);if(!isFinite(x)||!isFinite(y))return;
@@ -2129,12 +2089,12 @@ $('imp-go').onclick=async function(){
         if(seen[id]){var k=2;while(seen[id+'-'+k])k++;id=id+'-'+k}seen[id]=1;
         var f={};Object.keys(map).forEach(function(k){var v=r[map[k]];if(v==null||v==='')return;
           if(k==='plantation'){var m=/(\d{4})/.exec(String(v));if(m)f[k]=+m[1]}
-          else if(k==='hauteur'){var h=parseNum(v);if(isFinite(h))f[k]=h}
+          else if(k==='taille'){var n2=norm(v);f[k]=/tres.*pet|very.*small|xs/.test(n2)?'très petite':/tres.*gr|very.*(big|large)|xl/.test(n2)?'très grande':/pet|small/.test(n2)?'petite':/gr|big|large/.test(n2)?'grande':/moy|med/.test(n2)?'moyenne':''}
           else if(k==='etat'){var n=norm(v);f[k]=/mort|remp/.test(n)?'mort':/surv/.test(n)?'surveiller':/mal/.test(n)?'malade':/jeun/.test(n)?'jeune':'sain'}
           else f[k]=String(v).trim()});
         var old=S.trees.get(id);
         if(old){var t=Object.assign({},old,{x:x,y:y});Object.keys(f).forEach(function(k){if(t[k]===''||t[k]==null)t[k]=f[k]});S.trees.set(id,t);touched[t.ch]=1}
-        else{var ch=pickChunk(),t2=Object.assign({id:id,x:x,y:y,ch:ch,espece:'',variete:'',parcelle:'',plantation:'',etat:'sain',stade:'',hauteur:'',notes:'',rend:[],jrn:[],photos:[],valide:false,num:''},f);if($('imp-final').checked&&ci){t2.num=id;t2.valide=true;t2.dv=today()}S.trees.set(id,t2);touched[ch]=1;newTrees.push(id)}
+        else{var ch=pickChunk(),t2=Object.assign({id:id,x:x,y:y,ch:ch,espece:'',variete:'',parcelle:'',plantation:'',etat:'sain',taille:'',notes:'',valide:false,num:''},f);if($('imp-final').checked&&ci){t2.num=id;t2.valide=true;t2.dv=today()}S.trees.set(id,t2);touched[ch]=1;newTrees.push(id)}
       });
     }
     // image
@@ -2164,7 +2124,7 @@ $('imp-go').onclick=async function(){
 /* ---------- banner / status ---------- */
 function updateBanner(){
   var b=$('banner'),empty=!S.trees.size&&!((S.meta.layers||[]).length)&&!S.meta.ortho;
-  if(empty&&S.lvl!=null&&typeof allowed==='function'&&allowed('imp')){b.hidden=false;$('banner-t').textContent='Aucune donnée pour le moment. Importez vos points d’arbres et l’image du drone depuis « Gestion des données ».';$('b-import2').textContent='Importer mes données'}
+  if(empty&&(S.tab==='map'||S.tab==='list')&&S.lvl!=null&&typeof allowed==='function'&&allowed('imp')){b.hidden=false;$('banner-t').textContent='Aucune donnée pour le moment. Importez vos points d’arbres et l’image du drone depuis « Gestion des données ».';$('b-import2').textContent='Importer mes données'}
   else b.hidden=true;
 }
 function setStatus(){
@@ -2303,7 +2263,7 @@ function applyAccess(){
   $('t-usr').hidden=!(window.svAdmin&&S.lvl>=3);
   if(S.tab==='adm'&&$('t-adm').hidden)setTab('map');if(S.tab==='usr'&&$('t-usr').hidden)setTab('map');
 }
-var PERM_ROWS=[['edit','Modifier les fiches des arbres',['interact','admin']],['photo','Ajouter des photos de suivi',['interact','admin']],['validate','Valider et numéroter un arbre',['interact','admin']],['del','Supprimer un arbre',['interact','admin']],['imp','Importer des données',['interact','admin']],['exp','Exporter les données',['view','interact','admin']]];
+var PERM_ROWS=[['edit','Modifier les fiches des arbres',['interact','admin']],['photo','Ajouter ou changer des photos',['interact','admin']],['validate','Valider et numéroter un arbre',['interact','admin']],['del','Supprimer un arbre',['interact','admin']],['imp','Importer des données',['interact','admin']],['exp','Exporter les données',['view','interact','admin']]];
 function renderAdm(){
   var c=S.cfg.num,p=S.cfg.perms,L=treeList(),pend=L.filter(function(t){return !t.valide}),ready=pend.filter(function(t){return !missingReq(t).length}),done=L.length-pend.length;
   var codeBlock=function(kind,title,vals){return vals.length?'<h4>'+title+'</h4><div class="codes">'+vals.map(function(v){return '<label>'+esc(v)+'<input data-kind="'+kind+'" data-val="'+esc(v)+'" maxlength="8" value="'+esc((c.codes[kind]||{})[v]||'')+'" placeholder="'+esc(codeOf(kind,v))+'"></label>'}).join('')+'</div>':''};
@@ -2327,8 +2287,8 @@ function renderAdm(){
     '<p class="msg" style="margin-top:8px">'+fr(done)+' validés · '+fr(pend.length)+' à valider dont '+fr(pend.length-ready.length)+' avec des champs obligatoires manquants. Les arbres sont numérotés dans l’ordre choisi, parcelle par parcelle.</p></div>';
   var nameCard='<div class="card"><h3>Nom du verger</h3><p class="msg">Ce nom s’affiche en haut de toutes les pages.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="g-name" value="'+esc(S.meta.name)+'" maxlength="60" aria-label="Nom du verger" style="flex:1;min-width:200px"><button class="btn primary" data-act="nm-save">Enregistrer le nom</button></div></div>';
   var ieCard='<div class="card"><h3>Import et export</h3><div style="display:flex;gap:8px;flex-wrap:wrap">'+(canImp?'<button class="btn primary" data-act="aimp">Importer des données</button>':'')+
-    (canExp?'<button class="btn" data-act="x-csv">Arbres (CSV)</button><button class="btn" data-act="x-jrn">Journal (CSV)</button><button class="btn" data-act="x-geo">Arbres (GeoJSON)</button>':'')+'</div>'+
-    '<p class="msg" style="margin-top:8px">Importer : points d’arbres (CSV, GeoJSON…), image du drone (GeoTIFF, JPEG, PNG) et couches. Exporter : arbres, journal des interventions et GeoJSON.</p>'+(canImp?'<h4>Derniers imports</h4>'+hist:'')+'</div>';
+    (canExp?'<button class="btn" data-act="x-csv">Arbres (CSV)</button><button class="btn" data-act="x-geo">Arbres (GeoJSON)</button>':'')+'</div>'+
+    '<p class="msg" style="margin-top:8px">Importer : points d’arbres (CSV, GeoJSON…), image du drone (GeoTIFF, JPEG, PNG) et couches. Exporter : arbres (CSV et GeoJSON).</p>'+(canImp?'<h4>Derniers imports</h4>'+hist:'')+'</div>';
   var bkCard=(cfg&&window.svData)?'<div class="card"><h3>Sauvegarde et restauration</h3><p class="msg">Une sauvegarde contient toutes les données et les photos. La restauration remplace tout le contenu actuel.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="bk-save">Télécharger une sauvegarde</button><button class="btn danger" data-act="bk-restore">Restaurer une sauvegarde…</button></div></div>':'';
   $('v-adm').innerHTML='<div class="adm">'+(cfg?nameCard:'')+(canImp||canExp?ieCard:'')+(canImp?admDataCard():'')+bkCard+(cfg?numCard:'')+'</div>';
   admPreview();
@@ -2363,7 +2323,7 @@ $('v-adm').addEventListener('click',function(e){
   else if(a==='bk-restore'){window.svData&&window.svData.restore()}
   else if(a==='aimp')openImport();
   else if(admDataClick(a,b)){}
-  else if(a==='x-csv')$('x-csv').click();else if(a==='x-jrn')$('x-jrn').click();else if(a==='x-geo')$('x-geo').click();
+  else if(a==='x-csv')$('x-csv').click();else if(a==='x-geo')$('x-geo').click();
 });
 
 /* ---------- connect capabilities ---------- */

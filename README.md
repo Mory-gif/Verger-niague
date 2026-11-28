@@ -1,6 +1,6 @@
 # Suivi Verger — version serveur (Render)
 
-Cartographie et suivi des arbres d'un verger : carte, fiches d'arbres, photos, journal, rendements, couches (GeoJSON, CSV, GeoTIFF), analyse, position GPS et guidage.
+Cartographie et suivi des arbres d'un verger : carte, fiches d'arbres, photo de profil, couches (GeoJSON, CSV, GeoTIFF), analyse, position GPS et guidage.
 Cette version ajoute un **serveur** : comptes avec rôles, **base de données partagée** entre tous les appareils, photos stockées sur le serveur, mises à jour en direct et **réplication des données dans un stockage externe gratuit**.
 
 ## Contenu du dépôt
@@ -61,7 +61,7 @@ L'application démarre **vide** : aucune donnée d'exemple.
 
 ### Gestion des données
 - **Nom du verger** : se modifie ici ; il s'affiche en haut de toutes les pages.
-- **Import et export** : importer arbres, image du drone et couches ; exporter arbres (CSV, GeoJSON) et journal.
+- **Import et export** : importer arbres, image du drone et couches ; exporter les arbres (CSV, GeoJSON).
 - **Données importées** : remplacer ou supprimer les arbres, l'image, les couches ; symbologie des arbres.
 - **Sauvegarde et restauration** (administrateur) : sauvegarde complète avec photos.
 - **Numérotation des arbres** : format, compteur, champs obligatoires, codes, validation en lot.
