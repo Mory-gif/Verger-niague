@@ -181,6 +181,11 @@ async function api(req, res, url) {
       db.deleteUser(target.id); return json(res, 200, { users: db.listUsers() });
     }
   }
+  if (url.pathname === '/api/sync' && (m === 'GET' || m === 'POST')) {
+    if (u.role !== 'admin') return err(res, 403, 'Réservé aux administrateurs.', 'not_granted');
+    if (m === 'GET') return json(res, 200, db.syncStatus());
+    try { await db.flush(); return json(res, 200, { ...db.syncStatus(), verify: await db.syncVerify() }); } catch (e) { return json(res, 200, { ...db.syncStatus(), verifyError: String(e.message || e) }); }
+  }
   if (url.pathname === '/api/backup' && m === 'GET') {
     if (u.role !== 'admin') return err(res, 403, 'Réservé aux administrateurs.', 'not_granted');
     const b = Buffer.from(JSON.stringify(db.backup()));

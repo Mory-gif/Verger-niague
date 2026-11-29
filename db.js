@@ -85,69 +85,122 @@ const ID_RE = /^[a-f0-9]{32}$/;
 function hashPw(pw, salt) { return crypto.scryptSync(pw, salt, 64).toString('hex'); }
 
 
-/* ---------- réplication ---------- */
+/* ---------- réplication : un objet distant par enregistrement ----------
+   docs/<hash>.json, users/<hash>.json, settings/<hash>.json, assets/<id>.
+   Chaque modification n'envoie QUE l'enregistrement touché : une instance en retard ne peut donc pas
+   écraser les données écrites par une autre. */
+const hid = (s) => crypto.createHash('sha1').update(String(s)).digest('hex');
+const KEY = { docs: (p) => 'docs/' + hid(p) + '.json', users: (id) => 'users/' + hid(id) + '.json', settings: (k) => 'settings/' + hid(k) + '.json' };
+async function pool(items, fn, n = 6) { let i = 0; const errs = []; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const it = items[i++]; try { await fn(it); } catch (e) { errs.push(e); } } })); if (errs.length) throw errs[0]; }
 const SY = {
-  dirty: false, timer: null, running: null, pendingAssets: new Map(), pendingDels: new Set(), ok: !REMOTE, last: null, lastErr: null,
-  touch() { if (!REMOTE) return; SY.dirty = true; SY.schedule(3000); },
+  ok: !REMOTE, last: null, lastErr: null, fails: 0, timer: null, running: null, boot: null,
+  q: { docs: new Map(), users: new Map(), settings: new Map(), assets: new Map() }, // id -> version (>0 = à envoyer, <0 = à supprimer)
+  mark(kind, id, del) { if (!REMOTE) return; const m = SY.q[kind]; const v = Math.abs(m.get(id) || 0) + 1; m.set(id, del ? -v : v); SY.schedule(1500); },
+  doc(p) { SY.mark('docs', p); }, undoc(p) { SY.mark('docs', p, true); },
+  user(id) { SY.mark('users', id); }, unuser(id) { SY.mark('users', id, true); },
+  setting(k) { SY.mark('settings', k); },
+  asset(id) { SY.mark('assets', id); }, unasset(id) { SY.mark('assets', id, true); },
+  pending() { let n = 0; for (const m of Object.values(SY.q)) n += m.size; return n; },
+  counts() { const o = {}; for (const [k, m] of Object.entries(SY.q)) o[k] = m.size; return o; },
   schedule(ms) { if (SY.timer) return; SY.timer = setTimeout(() => { SY.timer = null; SY.run(); }, ms); SY.timer.unref && SY.timer.unref(); },
-  asset(id) { if (!REMOTE) return; SY.pendingDels.delete(id); SY.pendingAssets.set(id, 1); SY.schedule(500); },
-  unasset(id) { if (!REMOTE) return; SY.pendingAssets.delete(id); SY.pendingDels.add(id); SY.schedule(500); },
-  state() {
-    return JSON.stringify({ v: 1, date: now(), users: q('SELECT * FROM users').all(), docs: q('SELECT * FROM docs').all(), settings: q('SELECT * FROM settings').all() });
+  async sendOne(kind, id, v) {
+    const m = SY.q[kind];
+    if (v < 0) { await R.del(kind === 'assets' ? 'assets/' + id : KEY[kind](id)); }
+    else if (kind === 'docs') { const r = q('SELECT path,data,updated,by FROM docs WHERE path=?').get(id); if (r) await R.put(KEY.docs(id), JSON.stringify(r), 'application/json'); else await R.del(KEY.docs(id)); }
+    else if (kind === 'users') { const r = q('SELECT * FROM users WHERE id=?').get(id); if (r) await R.put(KEY.users(id), JSON.stringify(r), 'application/json'); else await R.del(KEY.users(id)); }
+    else if (kind === 'settings') { const r = q('SELECT k,v FROM settings WHERE k=?').get(id); if (r) await R.put(KEY.settings(id), JSON.stringify(r), 'application/json'); }
+    else if (kind === 'assets') { const a = q('SELECT type,data FROM assets WHERE id=?').get(id); if (a) await R.put('assets/' + id, Buffer.from(a.data), a.type, a.type); else await R.del('assets/' + id); }
+    if (m.get(id) === v) m.delete(id); // inchangé depuis l'envoi : terminé
   },
   run() {
     if (!REMOTE || !SY.ok) return Promise.resolve();
     if (SY.running) return SY.running;
     SY.running = (async () => {
+      let err = null;
       try {
-        for (const id of [...SY.pendingAssets.keys()]) {
-          const a = q('SELECT type,data FROM assets WHERE id=?').get(id);
-          if (a) await R.put('assets/' + id, Buffer.from(a.data), a.type, a.type);
-          SY.pendingAssets.delete(id);
+        for (const kind of ['assets', 'docs', 'users', 'settings']) {
+          const items = [...SY.q[kind].entries()];
+          if (items.length) await pool(items, ([id, v]) => SY.sendOne(kind, id, v));
         }
-        for (const id of [...SY.pendingDels]) { await R.del('assets/' + id); SY.pendingDels.delete(id); }
-        if (SY.dirty) { SY.dirty = false; try { await R.put('state.json', SY.state(), 'application/json'); } catch (e) { SY.dirty = true; throw e; } }
-        SY.last = now(); SY.lastErr = null;
-      } catch (e) {
-        SY.lastErr = String(e.message || e); console.error('[sync]', SY.lastErr); SY.schedule(30000);
-      } finally { SY.running = null; }
-      if (SY.dirty || SY.pendingAssets.size || SY.pendingDels.size) { if (!SY.timer) SY.schedule(1000); }
+      } catch (e) { err = e; }
+      SY.running = null;
+      if (err) { SY.fails++; SY.lastErr = String(err.message || err); console.error('[sync]', SY.lastErr); SY.schedule(Math.min(60000, 5000 * SY.fails)); }
+      else { SY.fails = 0; SY.lastErr = null; SY.last = now(); if (SY.pending()) SY.schedule(500); }
     })();
     return SY.running;
   },
-  async flush() { // appelé à l'arrêt : pousse tout ce qui est en attente
+  async flush() { // à l'arrêt : pousse tout ce qui est en attente
     if (!REMOTE || !SY.ok) return;
     if (SY.timer) { clearTimeout(SY.timer); SY.timer = null; }
-    for (let i = 0; i < 3; i++) { await SY.run(); if (!SY.dirty && !SY.pendingAssets.size && !SY.pendingDels.size) break; }
+    for (let i = 0; i < 4 && SY.pending(); i++) await SY.run();
   },
-  /* pousse tout (après restauration d'une sauvegarde) */
-  async fullPush() {
-    if (!REMOTE) return;
-    const remote = new Set((await R.list('assets/')).map((k) => k.slice(7)));
-    const local = q('SELECT id FROM assets').all().map((r) => r.id);
-    for (const id of local) { if (!remote.has(id)) SY.pendingAssets.set(id, 1); remote.delete(id); }
-    for (const id of remote) SY.pendingDels.add(id);
-    SY.dirty = true; SY.schedule(200);
+  /* marque tout pour envoi ; prune : supprime à distance ce qui n'existe plus ici */
+  async markAll(prune) {
+    for (const r of q('SELECT path FROM docs').all()) SY.doc(r.path);
+    for (const r of q('SELECT id FROM users').all()) SY.user(r.id);
+    for (const r of q('SELECT k FROM settings').all()) SY.setting(r.k);
+    for (const r of q('SELECT id FROM assets').all()) SY.asset(r.id);
+    if (prune) {
+      const keep = { docs: new Set(q('SELECT path FROM docs').all().map((r) => KEY.docs(r.path))), assets: new Set(q('SELECT id FROM assets').all().map((r) => 'assets/' + r.id)) };
+      for (const k of await R.list('docs/')) if (!keep.docs.has(k)) await R.del(k);
+      for (const k of await R.list('assets/')) if (!keep.assets.has(k)) await R.del(k);
+    }
   },
-  /* au démarrage : base locale vide + stockage externe renseigné → on reconstruit */
+  /* démarrage : fusionne le stockage externe dans la base locale (sans jamais rien supprimer) */
   async pull() {
-    const st = await R.get('state.json');
-    if (!st) { console.log('[sync] stockage externe vide : nouvelle installation'); return; }
-    const j = JSON.parse(st.buf.toString('utf8'));
+    const [dk, uk, sk, ak] = await Promise.all(['docs/', 'users/', 'settings/', 'assets/'].map((p) => R.list(p)));
+    const info = { docs: 0, users: 0, assets: 0, legacy: false };
+    if (!dk.length && !uk.length) { // ancien format : un seul fichier state.json
+      const st = await R.get('state.json');
+      if (st) {
+        const j = JSON.parse(st.buf.toString('utf8')); info.legacy = true;
+        db.exec('BEGIN');
+        try {
+          for (const r of j.users || []) q('INSERT OR REPLACE INTO users(id,email,name,role,salt,hash,created,active,last_login) VALUES(?,?,?,?,?,?,?,?,?)').run(r.id, r.email, r.name, r.role, r.salt, r.hash, r.created, r.active ?? 1, r.last_login ?? null);
+          for (const r of j.docs || []) q('INSERT OR REPLACE INTO docs(path,data,updated,by) VALUES(?,?,?,?)').run(r.path, r.data, r.updated, r.by ?? null);
+          for (const r of j.settings || []) q('INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)').run(r.k, r.v);
+          db.exec('COMMIT');
+        } catch (e) { db.exec('ROLLBACK'); throw e; }
+        info.docs = (j.docs || []).length; info.users = (j.users || []).length;
+        await SY.markAll(false); // réécrit tout dans le nouveau format (state.json est conservé tel quel)
+      }
+    }
+    const docs = [], users = [], sets = [];
+    await pool(dk, async (k) => { const o = await R.get(k); if (o) docs.push(JSON.parse(o.buf.toString('utf8'))); }, 8);
+    await pool(uk, async (k) => { const o = await R.get(k); if (o) users.push(JSON.parse(o.buf.toString('utf8'))); }, 8);
+    await pool(sk, async (k) => { const o = await R.get(k); if (o) sets.push(JSON.parse(o.buf.toString('utf8'))); }, 8);
     db.exec('BEGIN');
     try {
-      for (const r of j.users || []) q('INSERT OR REPLACE INTO users(id,email,name,role,salt,hash,created,active,last_login) VALUES(?,?,?,?,?,?,?,?,?)').run(r.id, r.email, r.name, r.role, r.salt, r.hash, r.created, r.active ?? 1, r.last_login ?? null);
-      for (const r of j.docs || []) q('INSERT OR REPLACE INTO docs(path,data,updated,by) VALUES(?,?,?,?)').run(r.path, r.data, r.updated, r.by ?? null);
-      for (const r of j.settings || []) q('INSERT OR REPLACE INTO settings(k,v) VALUES(?,?)').run(r.k, r.v);
+      for (const r of docs) {
+        const l = q('SELECT updated FROM docs WHERE path=?').get(r.path);
+        if (!l || String(r.updated) > String(l.updated)) { q('INSERT OR REPLACE INTO docs(path,data,updated,by) VALUES(?,?,?,?)').run(r.path, r.data, r.updated, r.by ?? null); info.docs++; }
+        else if (String(r.updated) < String(l.updated)) SY.doc(r.path);
+      }
+      for (const r of users) { if (!q('SELECT id FROM users WHERE id=?').get(r.id)) { q('INSERT OR REPLACE INTO users(id,email,name,role,salt,hash,created,active,last_login) VALUES(?,?,?,?,?,?,?,?,?)').run(r.id, r.email, r.name, r.role, r.salt, r.hash, r.created, r.active ?? 1, r.last_login ?? null); info.users++; } }
+      for (const r of sets) q('INSERT OR IGNORE INTO settings(k,v) VALUES(?,?)').run(r.k, r.v);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
-    const keys = (await R.list('assets/')).filter((k) => ID_RE.test(k.slice(7)));
-    let n = 0;
-    for (const k of keys) {
-      const id = k.slice(7), o = await R.get(k); if (!o) continue;
-      q('INSERT OR REPLACE INTO assets(id,type,size,data,created,by) VALUES(?,?,?,?,?,?)').run(id, o.meta || 'application/octet-stream', o.buf.length, o.buf, now(), 'sync'); n++;
-    }
-    console.log('[sync] restauré depuis le stockage externe : ' + (j.users || []).length + ' utilisateur(s), ' + (j.docs || []).length + ' document(s), ' + n + ' fichier(s)');
+    // éléments présents ici mais pas (encore) à distance : on les envoie
+    const rd = new Set(dk), ru = new Set(uk);
+    for (const r of q('SELECT path FROM docs').all()) if (!rd.has(KEY.docs(r.path))) SY.doc(r.path);
+    for (const r of q('SELECT id FROM users').all()) if (!ru.has(KEY.users(r.id))) SY.user(r.id);
+    const ra = new Set(ak.filter((k) => ID_RE.test(k.slice(7))).map((k) => k.slice(7))), la = new Set(q('SELECT id FROM assets').all().map((r) => r.id));
+    await pool([...ra].filter((id) => !la.has(id)), async (id) => { const o = await R.get('assets/' + id); if (!o) return; q('INSERT OR REPLACE INTO assets(id,type,size,data,created,by) VALUES(?,?,?,?,?,?)').run(id, o.meta || 'application/octet-stream', o.buf.length, o.buf, now(), 'sync'); info.assets++; }, 6);
+    for (const id of la) if (!ra.has(id)) SY.asset(id);
+    SY.boot = info;
+    console.log('[sync] démarrage : ' + info.docs + ' document(s), ' + info.users + ' compte(s), ' + info.assets + ' fichier(s) récupérés' + (info.legacy ? ' (ancien format converti)' : '') + ' ; ' + SY.pending() + ' à renvoyer');
+  },
+  status() {
+    return { configured: !!REMOTE, ok: SY.ok, last: SY.last, error: SY.lastErr, pending: SY.counts(), pendingTotal: SY.pending(), boot: SY.boot,
+      local: { docs: q('SELECT COUNT(*) AS n FROM docs').get().n, users: q('SELECT COUNT(*) AS n FROM users').get().n, assets: q('SELECT COUNT(*) AS n FROM assets').get().n } };
+  },
+  async verify() {
+    if (!REMOTE) return { configured: false };
+    const [dk, uk, ak] = await Promise.all(['docs/', 'users/', 'assets/'].map((p) => R.list(p)));
+    const ld = q('SELECT path FROM docs').all().map((r) => KEY.docs(r.path)), la = q('SELECT id FROM assets').all().map((r) => 'assets/' + r.id);
+    const rd = new Set(dk), ra = new Set(ak);
+    return { configured: true, remote: { docs: dk.length, users: uk.length, assets: ak.length }, local: { docs: ld.length, assets: la.length },
+      missingRemote: { docs: ld.filter((k) => !rd.has(k)).length, assets: la.filter((k) => !ra.has(k)).length }, pending: SY.pending() };
   },
 };
 
@@ -164,30 +217,31 @@ const S = {
       console.log('[comptes] aucun administrateur actif : le plus ancien compte est promu administrateur');
     }
     if (REMOTE) {
-      const empty = q('SELECT COUNT(*) AS n FROM users').get().n === 0 && q('SELECT COUNT(*) AS n FROM docs').get().n === 0;
-      try { if (empty) await SY.pull(); else { SY.dirty = true; await SY.fullPush(); } }
-      catch (e) { SY.ok = false; console.error('[sync] ÉCHEC au démarrage — arrêt pour ne pas écraser les données externes :', e.message); throw e; }
+      try { await SY.pull(); }
+      catch (e) { SY.ok = false; console.error('[sync] ÉCHEC au démarrage — arrêt pour ne pas repartir d’une base vide :', e.message); throw e; }
       SY.ok = true;
-    } else console.log('[sync] aucun stockage externe configuré : les données restent sur le disque local');
+    } else console.log('[sync] ATTENTION : aucun stockage externe configuré (S3_*) — les données seront PERDUES au redémarrage sur un hébergement sans disque durable.');
   },
   flush: () => SY.flush(),
+  syncStatus: () => SY.status(),
+  syncVerify: () => SY.verify(),
   secret() {
     if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
     let r = q('SELECT v FROM settings WHERE k=?').get('secret');
-    if (!r) { const v = crypto.randomBytes(32).toString('hex'); q('INSERT INTO settings(k,v) VALUES(?,?)').run('secret', v); SY.touch(); return v; }
+    if (!r) { const v = crypto.randomBytes(32).toString('hex'); q('INSERT INTO settings(k,v) VALUES(?,?)').run('secret', v); SY.setting('secret'); return v; }
     return r.v;
   },
   countUsers() { return q('SELECT COUNT(*) AS n FROM users').get().n; },
   listUsers() { return q('SELECT id,email,name,role,created,active,last_login FROM users ORDER BY created').all(); },
   getUser(id) { return q('SELECT id,email,name,role FROM users WHERE id=? AND active=1').get(id) || null; },
   getUserAny(id) { return q('SELECT id,email,name,role,active FROM users WHERE id=?').get(id) || null; },
-  touchLogin(id) { q('UPDATE users SET last_login=? WHERE id=?').run(now(), id); SY.touch(); },
+  touchLogin(id) { q('UPDATE users SET last_login=? WHERE id=?').run(now(), id); SY.user(id); },
   countActiveAdmins() { return q("SELECT COUNT(*) AS n FROM users WHERE role='admin' AND active=1").get().n; },
   createUser({ email, name, role, password }) {
     const salt = crypto.randomBytes(16).toString('hex'), id = rid();
     q('INSERT INTO users(id,email,name,role,salt,hash,created) VALUES(?,?,?,?,?,?,?)')
       .run(id, email.toLowerCase(), name, role, salt, hashPw(password, salt), now());
-    SY.touch(); return id;
+    SY.user(id); return id;
   },
   checkLogin(email, password) {
     const u = q('SELECT * FROM users WHERE email=?').get(String(email || '').toLowerCase());
@@ -204,14 +258,14 @@ const S = {
     if (name) q('UPDATE users SET name=? WHERE id=?').run(name, id);
     if (role) q('UPDATE users SET role=? WHERE id=?').run(role, id);
     if (password) { const salt = crypto.randomBytes(16).toString('hex'); q('UPDATE users SET salt=?, hash=? WHERE id=?').run(salt, hashPw(password, salt), id); }
-    SY.touch();
+    SY.user(id);
   },
-  deleteUser(id) { q('DELETE FROM users WHERE id=?').run(id); SY.touch(); },
+  deleteUser(id) { q('DELETE FROM users WHERE id=?').run(id); SY.unuser(id); },
   countAdmins() { return q("SELECT COUNT(*) AS n FROM users WHERE role='admin'").get().n; },
 
   allDocs() { const o = {}; for (const r of q('SELECT path,data FROM docs').all()) o[r.path] = JSON.parse(r.data); return o; },
-  setDoc(p, data, by) { q('INSERT INTO docs(path,data,updated,by) VALUES(?,?,?,?) ON CONFLICT(path) DO UPDATE SET data=excluded.data, updated=excluded.updated, by=excluded.by').run(p, JSON.stringify(data), now(), by || null); if (by !== 'restore') SY.touch(); },
-  delDoc(p) { q('DELETE FROM docs WHERE path=?').run(p); SY.touch(); },
+  setDoc(p, data, by) { q('INSERT INTO docs(path,data,updated,by) VALUES(?,?,?,?) ON CONFLICT(path) DO UPDATE SET data=excluded.data, updated=excluded.updated, by=excluded.by').run(p, JSON.stringify(data), now(), by || null); if (by !== 'restore') SY.doc(p); },
+  delDoc(p) { q('DELETE FROM docs WHERE path=?').run(p); SY.undoc(p); },
 
   putAsset(type, buf, by) { const id = rid(); q('INSERT INTO assets(id,type,size,data,created,by) VALUES(?,?,?,?,?,?)').run(id, type, buf.length, buf, now(), by || null); SY.asset(id); return id; },
   getAsset(id) { return q('SELECT type,size,data FROM assets WHERE id=?').get(id) || null; },
@@ -231,7 +285,7 @@ const S = {
       for (const [id, a] of Object.entries(j.assets || {})) { const b = Buffer.from(a.b64, 'base64'); q('INSERT INTO assets(id,type,size,data,created,by) VALUES(?,?,?,?,?,?)').run(id, a.type, b.length, b, now(), 'restore'); }
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
-    SY.fullPush().catch((e) => console.error('[sync]', e.message));
+    SY.markAll(true).catch((e) => console.error('[sync]', e.message));
   },
 };
 module.exports = S;

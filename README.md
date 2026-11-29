@@ -39,7 +39,9 @@ Le disque de Render gratuit est **effacé à chaque redémarrage**. Pour que rie
 
 3. Une fois déployé, ouvrez l'adresse `https://suivi-verger.onrender.com` (ou celle indiquée par Render).
 4. Au **premier accès**, créez le **compte administrateur** (nom, e-mail, mot de passe de 8 caractères minimum).
-5. Vérification : dans le journal Render, la ligne `[sync] stockage externe vide : nouvelle installation` apparaît au premier démarrage, puis `[sync] restauré depuis le stockage externe : …` aux suivants. Dans le bucket vous verrez `suivi-verger/state.json` et `suivi-verger/assets/…`.
+5. Vérification : connectez-vous en administrateur, onglet **Administration → Sauvegarde externe**, puis « Vérifier maintenant » : le nombre de fiches sur le serveur doit égaler celui du stockage externe (« tout est bien sauvegardé »). Un bandeau rouge s'affiche en haut si la sauvegarde externe n'est pas configurée ou en erreur. Dans le bucket vous verrez `suivi-verger/docs/`, `users/`, `settings/` et `assets/` (un fichier par fiche). Journal Render : ligne `[sync] démarrage : N document(s)… récupérés`.
+   - Chaque modification n'envoie que la fiche concernée ; au démarrage, les données externes sont fusionnées sans jamais rien supprimer. Un ancien `state.json` est converti automatiquement.
+   - **Si des données semblent perdues** : ne redéployez pas, ne restaurez pas de sauvegarde ; vérifiez d'abord le bucket (dates des fichiers) et le journal Render.
 
 ### Comment la protection fonctionne
 - Chaque modification est envoyée au stockage externe en quelques secondes (photos : immédiatement). À l'arrêt du service, tout ce qui est en attente est envoyé avant la fermeture.
@@ -113,3 +115,8 @@ Variables facultatives : `PORT` (3000 par défaut), `DATA_DIR` (dossier de la ba
 - Un seul serveur écrit dans la base : ne mettez pas plusieurs instances du service.
 - Gardez la clé `S3_SECRET` secrète (elle ne doit jamais figurer dans le dépôt GitHub : elle se saisit uniquement dans Render).
 - Le stockage externe a été testé ici avec un faux serveur S3 et le vecteur de signature officiel d'AWS, pas avec un vrai compte Filebase : au premier démarrage, contrôlez le journal Render (étape 5).
+
+
+## Export / import d'arbres avec photos
+
+Gestion des données → « Arbres avec leurs photos » : un fichier `.json` unique contient les arbres (fiches, numéros, validation) et leurs photos. À l'import, seuls les arbres et photos du fichier sont chargés (image du drone et couches inchangées) : « Ajouter / mettre à jour » (même identifiant = remplacé) ou « Remplacer tous les arbres ».

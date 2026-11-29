@@ -411,11 +411,23 @@ function fdt(t){if(!t)return 'jamais';try{return new Date(t).toLocaleString('fr-
 window.svAdmin={render:function(root){
   var users=[],editing=null,adding=false,msg=null,secret=null,armed=null;
   function perms(){return Object.assign({},DEF_PERMS,mem.get('config/perms')||{})}
+  var SYNC=null;
+  function syncHtml(j){if(!j)return 'Vérification…';if(!j.configured)return '<b style="color:#d93025">Non configurée</b> : vos données sont uniquement sur le disque du serveur et seront perdues à chaque redémarrage. Renseignez les variables S3_* (voir le guide).';
+    var t=(j.ok&&!j.error?'<b style="color:#188038">Active</b>':'<b style="color:#d93025">Problème</b>')+' · sur le serveur : '+j.local.docs+' fiche(s), '+j.local.users+' compte(s), '+j.local.assets+' fichier(s)';
+    if(j.pendingTotal)t+='<br>En cours d’envoi : '+j.pendingTotal+' élément(s)';
+    if(j.error)t+='<br><span style="color:#d93025">Dernière erreur : '+esc(j.error)+'</span>';
+    if(j.last)t+='<br>Dernier envoi réussi : '+esc(new Date(j.last).toLocaleString('fr-FR'));
+    if(j.verify){var v=j.verify;t+='<br>Stockage externe : '+v.remote.docs+' fiche(s), '+v.remote.users+' compte(s), '+v.remote.assets+' fichier(s)'+((v.missingRemote.docs||v.missingRemote.assets)?' — <span style="color:#d93025">'+(v.missingRemote.docs+v.missingRemote.assets)+' manquant(s), nouvel envoi en cours</span>':' — <b style="color:#188038">tout est bien sauvegardé</b>')}
+    if(j.verifyError)t+='<br><span style="color:#d93025">Vérification impossible : '+esc(j.verifyError)+'</span>';
+    return t}
+  function syncLoad(post){api(post?'POST':'GET','/api/sync').then(function(j){SYNC=j;var e=$e('ad-sync');if(e)e.innerHTML=syncHtml(j)}).catch(function(e){var x=$e('ad-sync');if(x)x.textContent='Indisponible : '+(e.message||e)})}
+  syncLoad(false);
   function draw(){try{draw0()}catch(e){root.innerHTML='<div style="padding:14px"><b>L’affichage de l’administration a échoué.</b><br>'+esc(e&&e.message||e)+'<br><button class="btn sm" onclick="location.reload()">Recharger la page</button></div>'}}
   function opt(list,cur){return list.map(function(k){return '<option value="'+k+'"'+(k===cur?' selected':'')+'>'+esc(RL[k])+'</option>'}).join('')}
   function draw0(){
     var P=perms(),act=users.filter(function(u){return u.active}).length,adm=users.filter(function(u){return u.role==='admin'&&u.active}).length;
     var h='<div class="adm">';
+    h+='<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><h3>Sauvegarde externe</h3><button class="btn sm" data-a="syncchk">Vérifier maintenant</button></div><div id="ad-sync" class="msg">'+syncHtml(SYNC)+'</div></div>';
     h+='<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><h3>Comptes</h3><button class="btn primary" data-a="new">'+(adding?'Annuler':'+ Nouveau compte')+'</button></div>'+
       '<p class="msg">'+users.length+' compte'+(users.length>1?'s':'')+' · '+act+' actif'+(act>1?'s':'')+' · '+adm+' administrateur'+(adm>1?'s':'')+'</p>';
     if(secret)h+='<p style="padding:10px;border:1px dashed var(--accent);border-radius:8px">'+esc(secret.t)+' <b class="mono" style="font-size:16px;user-select:all">'+esc(secret.pw)+'</b><br><span class="msg">Notez-le et transmettez-le : il ne sera plus affiché.</span></p>';
@@ -435,6 +447,7 @@ window.svAdmin={render:function(root){
   function vals(box){var o={};box.querySelectorAll('[data-f]').forEach(function(i){o[i.dataset.f]=i.value});return o}
   root.onclick=function(e){var b=e.target.closest('[data-a]');if(!b||b.disabled)return;var a=b.dataset.a,row=b.closest('.ad-u'),id=row&&row.dataset.id,u=users.filter(function(x){return x.id===id})[0];
     if(a!=='del')armed=null;
+    if(a==='syncchk'){var se=$e('ad-sync');if(se)se.textContent='Vérification…';syncLoad(true);return}
     if(a==='new'){adding=!adding;msg=null;secret=null;draw();var nf0=$e('ad-new');if(nf0){nf0.scrollIntoView({behavior:'smooth',block:'center'});nf0.querySelector('input').focus({preventScroll:true})}}
     else if(a==='gen'){var nf=$e('ad-new');if(nf)nf.querySelector('[data-f=password]').value=genPw()}
     else if(a==='create'){var v=vals($e('ad-new'));api('POST','/api/users',v).then(function(j){adding=false;done(j,'Compte créé : '+v.name+'.',{t:'Mot de passe de '+v.name+' :',pw:v.password})}).catch(fail)}
@@ -457,6 +470,7 @@ function menu(){
   if(ME.role==='admin')window.svData={
     backup:function(){fetch('/api/backup',{credentials:'same-origin'}).then(function(r){return r.blob()}).then(function(b){var u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='sauvegarde_verger_'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},5000)})},
     restore:function(){if(confirm('Remplacer toutes les données du serveur par cette sauvegarde ?'))fi.click()}};
+  if(ME&&ME.role==='admin')api('GET','/api/sync').then(function(j){if(!j.configured||j.error){var bar=document.createElement('div');bar.style.cssText='background:#d93025;color:#fff;padding:6px 10px;font-size:13px;text-align:center';bar.textContent=j.configured?'Sauvegarde externe en erreur : '+j.error:'Attention : sauvegarde externe non configurée, les données seront perdues au redémarrage.';document.body.insertBefore(bar,document.body.firstChild)}}).catch(function(){});
   var box=document.getElementById('hdr-act');
   if(box&&!document.getElementById('sv-out')){var o=document.createElement('button');o.id='sv-out';o.className='btn';o.textContent='Déconnexion';o.title='Se déconnecter ('+ME.name+')';o.onclick=logout;box.appendChild(o)}
 }
@@ -2289,8 +2303,12 @@ function renderAdm(){
   var ieCard='<div class="card"><h3>Import et export</h3><div style="display:flex;gap:8px;flex-wrap:wrap">'+(canImp?'<button class="btn primary" data-act="aimp">Importer des données</button>':'')+
     (canExp?'<button class="btn" data-act="x-csv">Arbres (CSV)</button><button class="btn" data-act="x-geo">Arbres (GeoJSON)</button>':'')+'</div>'+
     '<p class="msg" style="margin-top:8px">Importer : points d’arbres (CSV, GeoJSON…), image du drone (GeoTIFF, JPEG, PNG) et couches. Exporter : arbres (CSV et GeoJSON).</p>'+(canImp?'<h4>Derniers imports</h4>'+hist:'')+'</div>';
+  var xCard='<div class="card"><h3>Arbres avec leurs photos</h3><p class="msg">Un seul fichier contenant les arbres, toutes leurs informations (numéro, validation, fiche) et leurs photos. À l’import, seules ces données sont chargées : l’image du drone et les couches ne sont pas modifiées.</p><div style="display:flex;gap:8px;flex-wrap:wrap">'+
+    (canExp?'<button class="btn" data-act="xp-exp">Exporter arbres + photos</button>':'')+(canImp?'<button class="btn primary" data-act="xp-imp">Importer arbres + photos…</button>':'')+'</div>'+
+    (S.xi?'<div style="margin-top:10px;padding:10px;border:1px dashed var(--accent);border-radius:8px"><b>'+esc(S.xi.name)+'</b><br>'+fr(S.xi.n)+' arbre'+(S.xi.n>1?'s':'')+' · '+fr(S.xi.ph)+' photo'+(S.xi.ph>1?'s':'')+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn primary" data-act="xp-merge">Ajouter / mettre à jour</button><button class="btn danger" data-act="xp-repl">Remplacer tous les arbres</button><button class="btn" data-act="xp-cancel">Annuler</button></div><p class="msg">« Ajouter / mettre à jour » garde vos autres arbres ; un arbre de même identifiant est remplacé par celui du fichier. « Remplacer » supprime d’abord tous les arbres actuels et leurs photos.</p></div>':'')+
+    '<p class="msg" id="xi-msg" role="status" style="margin-top:8px">'+esc(S.xbusy||'')+'</p><input type="file" id="xp-file" accept=".json,application/json" hidden></div>';
   var bkCard=(cfg&&window.svData)?'<div class="card"><h3>Sauvegarde et restauration</h3><p class="msg">Une sauvegarde contient toutes les données et les photos. La restauration remplace tout le contenu actuel.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="bk-save">Télécharger une sauvegarde</button><button class="btn danger" data-act="bk-restore">Restaurer une sauvegarde…</button></div></div>':'';
-  $('v-adm').innerHTML='<div class="adm">'+(cfg?nameCard:'')+(canImp||canExp?ieCard:'')+(canImp?admDataCard():'')+bkCard+(cfg?numCard:'')+'</div>';
+  $('v-adm').innerHTML='<div class="adm">'+(cfg?nameCard:'')+(canImp||canExp?ieCard+xCard:'')+(canImp?admDataCard():'')+bkCard+(cfg?numCard:'')+'</div>';
   admPreview();
 }
 function readNumForm(){
@@ -2304,6 +2322,7 @@ function admPreview(){
   try{var smp=treeList().filter(function(t){return !t.valide})[0]||treeList()[0]||{espece:'Manguier',parcelle:'A',plantation:2020};txt=nextPreview(smp)}finally{S.cfg.num=old}
   el.textContent=txt;
 }
+$('v-adm').addEventListener('change',function(e){if(e.target&&e.target.id==='xp-file'){var f=e.target.files[0];e.target.value='';xiPick(f)}});
 $('v-adm').addEventListener('input',function(){S.admDirty=true;admPreview()});
 $('v-adm').addEventListener('change',function(){S.admDirty=true;admPreview()});
 $('v-adm').addEventListener('click',function(e){
@@ -2322,9 +2341,84 @@ $('v-adm').addEventListener('click',function(e){
   else if(a==='bk-save'){window.svData&&window.svData.backup()}
   else if(a==='bk-restore'){window.svData&&window.svData.restore()}
   else if(a==='aimp')openImport();
+  else if(a==='xp-exp')exportTreesPack();
+  else if(a==='xp-imp')$('xp-file').click();
+  else if(a==='xp-merge')xiRun(false);
+  else if(a==='xp-repl')xiRun(true);
+  else if(a==='xp-cancel'){S.xi=null;renderAdm()}
   else if(admDataClick(a,b)){}
   else if(a==='x-csv')$('x-csv').click();else if(a==='x-geo')$('x-geo').click();
 });
+
+
+/* ---------- export / import d'arbres avec photos ---------- */
+S.xi=null;S.xbusy='';
+function xiMsg(t,err){S.xbusy=t||'';var e=$('xi-msg');if(e){e.textContent=t||'';e.className='msg'+(err?' err':'')}}
+function blobToDataURL(b){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(r.result)};r.onerror=function(){rej(new Error('lecture'))};r.readAsDataURL(b)})}
+function photoData(ph){
+  if(!ph||!ph.id)return Promise.resolve(null);
+  return fetch(BU(ph.id)).then(function(r){if(!r.ok)throw new Error('absent');return r.blob()}).then(blobToDataURL).then(function(u){return Object.assign({},ph,{id:undefined,data:u})}).catch(function(){return null});
+}
+async function exportTreesPack(){
+  if(S.xbusy)return;var list=sortedTrees();if(!list.length){toast('Aucun arbre à exporter.');return}
+  var parts=['{"format":"verger-arbres","version":1,"exporte":'+JSON.stringify(new Date().toISOString())+',"verger":'+JSON.stringify(S.meta.name||'')+',"geo":'+(S.meta.geo?'true':'false')+',"origin":'+JSON.stringify(S.meta.origin||null)+',"arbres":['],np=0,lost=0;
+  try{
+    for(var i=0;i<list.length;i++){
+      if(i%10===0)xiMsg('Préparation de l’export… '+i+' / '+list.length);
+      var t=Object.assign({},list[i]);delete t.ch;
+      if(t.prof){var pd=await photoData(t.prof);if(pd){t.prof=pd;np++}else{t.prof=null;lost++}}
+      if(t.photos&&t.photos.length){var out=[];for(var j=0;j<t.photos.length;j++){var d=await photoData(t.photos[j]);if(d){out.push(d);np++}else lost++}t.photos=out}
+      parts.push((i?',':'')+JSON.stringify(t));
+    }
+    parts.push(']}');
+    var name='arbres_'+(S.meta.name||'verger').replace(/[^\w\-]+/g,'_').slice(0,30)+'_'+today()+'.json';
+    saveFile(name,new Blob(parts,{type:'application/json'}));
+    xiMsg(fr(list.length)+' arbres et '+fr(np)+' photos exportés'+(lost?' ('+lost+' photo(s) introuvable(s) ignorée(s))':'')+'.');
+  }catch(e){xiMsg('Export impossible : '+(e&&e.message||e),true)}
+}
+function xiPick(file){
+  if(!file)return;xiMsg('Lecture du fichier…');
+  file.text().then(function(t){
+    var j;try{j=JSON.parse(t)}catch(e){throw new Error('Fichier illisible.')}
+    if(!j||j.format!=='verger-arbres'||!Array.isArray(j.arbres))throw new Error('Ce fichier n’est pas un export d’arbres de cette application (« Arbres + photos »).');
+    var bad=j.arbres.filter(function(a){return !a||!a.id||!isFinite(a.x)||!isFinite(a.y)}).length;
+    if(bad)throw new Error(bad+' arbre(s) du fichier sans identifiant ou sans coordonnées : import annulé.');
+    var ph=0;j.arbres.forEach(function(a){ph+=(a.photos||[]).length+(a.prof?1:0)});
+    S.xi={j:j,n:j.arbres.length,ph:ph,name:file.name};xiMsg('');renderAdm();
+  }).catch(function(e){S.xi=null;renderAdm();xiMsg(e.message||String(e),true)});
+}
+function dataToBlob(u){var m=/^data:([^;,]+)?(;base64)?,(.*)$/s.exec(u);if(!m)throw new Error('data');var bin=atob(m[3]),a=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type:m[1]||'image/jpeg'})}
+async function xiRun(replace){
+  var X=S.xi;if(!X||S.xbusy)return;var j=X.j,list=j.arbres,fails=0,added=0,upd=0,touched={},oldAssets=[];
+  try{
+    if(S.trees.size&&!replace&&!!S.meta.geo!==!!j.geo)throw new Error('Les coordonnées du fichier ('+(j.geo?'degrés':'mètres')+') ne sont pas du même type que celles des arbres actuels ('+(S.meta.geo?'degrés':'mètres')+'). Choisissez « Remplacer tous les arbres ».');
+    if(replace){S.trees.forEach(function(t){(t.photos||[]).forEach(function(p){oldAssets.push(p.id)});if(t.prof)oldAssets.push(t.prof.id)});xiMsg('Suppression des anciens arbres…');await wipeTrees()}
+    if(!S.trees.size&&!(S.meta.ortho&&S.meta.ortho.id)&&!(S.meta.layers||[]).length){S.meta.geo=!!j.geo;S.meta.origin=j.origin||null}
+    else if(!S.meta.origin&&j.geo&&S.meta.geo)S.meta.origin=j.origin||null;
+    S.importing=true;
+    var up=async function(ph){
+      if(!ph||!ph.data){return null}
+      if(!S.assets){fails++;return null}
+      try{var b=await dataToBlob(ph.data),r=await S.assets.upload(b,{type:b.type||'image/jpeg'}),o=Object.assign({},ph,{id:r.id});delete o.data;return o}catch(e){fails++;return null}
+    };
+    for(var i=0;i<list.length;i++){
+      if(i%5===0)xiMsg('Import… '+i+' / '+list.length+' arbres');
+      var a=list[i],t=Object.assign({},a),old=S.trees.get(a.id);
+      t.prof=await up(a.prof);
+      t.photos=[];for(var k=0;k<(a.photos||[]).length;k++){var o=await up(a.photos[k]);if(o)t.photos.push(o)}
+      t.x=+a.x;t.y=+a.y;
+      if(old){(old.photos||[]).forEach(function(p){oldAssets.push(p.id)});if(old.prof)oldAssets.push(old.prof.id);t.ch=old.ch;upd++}else{t.ch=pickChunk();added++}
+      S.trees.set(t.id,t);touched[t.ch]=1;
+    }
+    if(S.db){var chs=Object.keys(touched);for(var c=0;c<chs.length;c++){xiMsg('Enregistrement… '+(c+1)+' / '+chs.length);await writeChunk(chs[c])}await writeMeta()}
+    if(S.assets&&S.assets.delete)oldAssets.forEach(function(id){S.assets.delete(id).catch(function(){})});
+    S.xi=null;S.sel=null;S.draft=null;S.dirty=false;
+    if(S.tab==='map'){S.fitted=true;fit()}else S.fitted=false;
+    refreshFilters();updateBanner();renderPanel();draw();renderAdm();
+    S.importing=false;xiMsg(fr(added)+' arbre(s) ajouté(s), '+fr(upd)+' mis à jour'+(fails?' · '+fails+' photo(s) non importée(s)':'')+'.',!!fails);
+    toast('Import terminé');
+  }catch(e){S.importing=false;xiMsg(e&&e.message&&!e.code?e.message:errText(e)||'Import impossible.',true)}
+}
 
 /* ---------- connect capabilities ---------- */
 function loadOrtho(){
